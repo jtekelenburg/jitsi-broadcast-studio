@@ -22,3 +22,6 @@ All operator calls require Authorization: Bearer OPERATOR_TOKEN. JSON POST reque
 Invitation tokens contain 256 random bits from OpenSSL RAND_bytes, stored only as SHA-256 digests with monotonic deadlines. One active token per guest, revoked on removal, lifecycle changes and engine stop. No token in URL path/query or request logs. Invitation links use a fragment removed by the guest page before redemption. Redemption is globally rate-limited (120 attempts/minute); all requests are bounded to 4 KiB and served sequentially. Configure network-layer limits for wider deployments. The gateway does not enforce role separation, persistence, or media access. Do not reuse the operator token for invitations.
 
 The guest page tests local camera/mic and displays a local level meter. It does not send media, test throughput, establish a WebRTC session, or monitor producer admission after check-in. Remote guest management is functional via the roster and API; integration into the native remote controller applications, a persistent guest session, actual Jitsi media and IFB remain outstanding.
+
+## Mobile app support
+For the Flutter Jitsi Broadcast Studio Remote v0.1 client, use [the unified mobile gateway](mobile-remote-integration.md) instead of server.py. It serves both browser HTTP routes and the native WebSocket /remote endpoint with one shared guest registry.
