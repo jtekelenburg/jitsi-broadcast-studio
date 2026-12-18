@@ -21,6 +21,8 @@ jbs_result jbs_engine_stop(jbs_engine* e) {
     if (!e) return JBS_INVALID;
     std::lock_guard lock(e->mutex);
     if (e->state.load() != JBS_RUNNING) return JBS_STATE;
+    jbs_conference_clear_locked(e);
+    e->conference_state=JBS_CONF_IDLE;
     e->guests.fill({});
     e->invitations.fill({});
     e->program={};
