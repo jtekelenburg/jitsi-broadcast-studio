@@ -1,5 +1,6 @@
 """Integration tests using two WebSocket clients, browser REST and native engine."""
 import asyncio
+import ctypes as C
 import sys
 from aiohttp import ClientSession, WSServerHandshakeError
 from aiohttp.test_utils import TestServer
@@ -26,6 +27,8 @@ async def run(library):
                 s=await message(a,"state"); await message(b,"state")
                 assert s["state"]["revision"]==0
                 assert s["state"]["capabilities"]["mediaControl"] is False
+                assert s["state"]["capabilities"]["productionRouting"] is True
+                assert s["state"]["capabilities"]["programPreview"] is False
                 async def cmd(ws,id,revision,command,args):
                     await ws.send_json(dict(type="command",id=id,revision=revision,command=command,args=args))
                 await cmd(a,"invite",0,"guest.invite",{"name":"Mobile guest"})
@@ -51,16 +54,52 @@ async def run(library):
                 assert (await message(b,"ack"))["ok"] and s["state"]["guests"][0]["source"]=="2"
                 await cmd(b,"source",4,"guest.source",{"id":gid,"source":"1"})
                 assert not (await message(b,"ack"))["ok"]
-                await cmd(a,"unsupported",4,"production.cut",{})
+                await cmd(a,"preview",4,"preview.select",{"id":gid})
+                s=await message(a,"state"); assert await message(b,"state")==s
+                assert (await message(a,"ack"))["ok"]
+                assert s["state"]["preview"] is None
+                assert s["state"]["production_routing"]["preview_id"]==gid
+                assert not s["state"]["production_routing"]["preview_has_frame"]
+                await cmd(a,"cut-no-frame",5,"production.cut",{})
                 assert not (await message(a,"ack"))["ok"]
+                await cmd(a,"unsupported",5,"guest.mute",{"id":gid,"muted":True})
+                assert not (await message(a,"ack"))["ok"]
+                async with session.get(server.make_url("/api/production"),headers=headers) as response:
+                    assert (await response.json())["production_routing"]["preview_id"]==gid
+                async with session.post(server.make_url("/api/production/preview-clear"),headers=headers,json={"revision":4}) as response:
+                    assert response.status==409
+                async with session.post(server.make_url("/api/production/preview-clear"),headers=headers,json={"revision":5}) as response:
+                    assert response.status==200
+                s=await message(a,"state"); assert await message(b,"state")==s
+                assert s["state"]["production_routing"]["preview_id"] is None
+                await cmd(a,"preview-again",6,"preview.select",{"id":gid})
+                s=await message(a,"state"); assert await message(b,"state")==s
+                assert (await message(a,"ack"))["ok"]
+                # Trusted in-process test fixture, never a network frame injection API.
+                class Frame(C.Structure):
+                    _fields_=[("width",C.c_uint32),("height",C.c_uint32),("stride",C.c_uint32)]
+                submit=engine.lib.jbs_production_submit_rgba
+                submit.argtypes=[C.c_void_p,C.c_uint64,C.POINTER(Frame),C.POINTER(C.c_uint8),C.c_uint32]
+                submit.restype=C.c_int
+                pixel=(C.c_uint8*4)(255,0,0,255)
+                assert submit(engine.engine,int(gid),C.byref(Frame(1,1,4)),pixel,4)==0
+                await cmd(a,"take",7,"production.cut",{})
+                s=await message(a,"state"); assert await message(b,"state")==s
+                assert (await message(a,"ack"))["ok"] and s["state"]["production_routing"]["program_id"]==gid
+                assert s["state"]["program"] is None  # no real physical output
+                await cmd(a,"cannot-remove",8,"guest.remove",{"id":gid})
+                assert not (await message(a,"ack"))["ok"]
+                await cmd(a,"clear",8,"production.clear",{})
+                s=await message(a,"state"); assert await message(b,"state")==s
+                assert (await message(a,"ack"))["ok"] and s["state"]["production_routing"]["program_id"] is None
                 async with session.get(server.make_url("/api/guests"),headers=headers) as response:
                     roster=await response.json()
                     assert roster["guests"][0]["channel"]==2
                 async with session.post(server.make_url("/api/guests/"+gid+"/green-room"),headers=headers,json={}) as response:
                     assert response.status==200
                 s=await message(a,"state"); assert await message(b,"state")==s
-                assert s["state"]["revision"]==5 and s["state"]["guests"][0]["source"]=="0"
-                await cmd(b,"remove",5,"guest.remove",{"id":gid})
+                assert s["state"]["revision"]==10 and s["state"]["guests"][0]["source"]=="0"
+                await cmd(b,"remove",10,"guest.remove",{"id":gid})
                 s=await message(b,"state"); assert await message(a,"state")==s
                 assert (await message(b,"ack"))["ok"] and not s["state"]["guests"]
                 async with session.get(server.make_url("/api/guests"),headers=headers) as response:
