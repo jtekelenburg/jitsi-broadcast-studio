@@ -27,7 +27,7 @@ async def main(lib, openssl):
         await exchange("<open", OPEN, BIND)
         await exchange("jbs-bind", "<iq xmlns='jabber:client' type='result' id='jbs-bind'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>anon@meet.test/res</jid></bind></iq>")
         await exchange("jbs-focus-1", "<iq xmlns='jabber:client' type='result' id='jbs-focus-1' from='focus.meet.test'><conference xmlns='http://jitsi.org/protocol/focus' ready='true'/></iq>")
-        await exchange("<presence", "<presence xmlns='jabber:client' from='show@conference.meet.test/focus'><x xmlns='http://jabber.org/protocol/muc#user'><item jid='focus@auth.meet.test/res' role='moderator'/></x></presence>", "<presence xmlns='jabber:client' from='show@conference.meet.test/studio'><x xmlns='http://jabber.org/protocol/muc#user'><status code='110'/></x></presence>", "<iq xmlns='jabber:client' type='set' from='show@conference.meet.test/focus' id='offer'><jingle xmlns='urn:xmpp:jingle:1' action='session-initiate' sid='s'><content name='audio'/></jingle></iq>")
+        await exchange("<presence", "<presence xmlns='jabber:client' from='show@conference.meet.test/focus'><x xmlns='http://jabber.org/protocol/muc#user'><item jid='focus@auth.meet.test/res' role='moderator'/></x></presence>", "<presence xmlns='jabber:client' from='show@conference.meet.test/studio'><x xmlns='http://jabber.org/protocol/muc#user'><status code='110'/></x></presence>", "<iq xmlns='jabber:client' type='set' from='show@conference.meet.test/focus' id='offer'><jingle xmlns='urn:xmpp:jingle:1' action='session-initiate' sid='s'><content creator='initiator' name='audio'><description xmlns='urn:xmpp:jingle:apps:rtp:1' media='audio'><payload-type id='111' name='opus' clockrate='48000' channels='2'/><rtcp-mux/></description><transport xmlns='urn:xmpp:jingle:transports:ice-udp:1' ufrag='abcd' pwd='abcdefghijklmnopqrstuv'><fingerprint xmlns='urn:xmpp:jingle:apps:dtls:0' hash='sha-256' setup='actpass'>AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB</fingerprint></transport></content></jingle></iq>")
         await exchange("service-unavailable", "<close xmlns='urn:ietf:params:xml:ns:xmpp-framing'/>")
         assert "<close" in (await ws.receive()).data
         completed.set()
@@ -49,7 +49,7 @@ async def main(lib, openssl):
                 pass
             else:
                 raise AssertionError("Untrusted certificate accepted")
-            assert await probe(lib,c,url,ca_file=cert,timeout=5,offer_wait=2)=={"room_joined":True,"jingle_rejected":1}
+            assert await probe(lib,c,url,ca_file=cert,timeout=5,offer_wait=2)=={"room_joined":True,"jingle_rejected":1,"valid_offers":1}
             await asyncio.wait_for(completed.wait(),2)
         finally:
             await runner.cleanup()
