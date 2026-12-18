@@ -54,7 +54,7 @@ server, not Jitsi itself. Production Jitsi deployments may require JWT,
 SASL mechanisms other than ANONYMOUS, lobby handling, service discovery/caps,
 MUC extensions or other focus properties; anonymous MUCs that hide the focus's
 real JID will fail closed on offers. Full Jingle RTP descriptions, SDP mapping,
-ICE/DTLS/WebRTC negotiation, sending session-accept, receiving RTP, source
+ICE/DTLS/WebRTC negotiation, receiving RTP, source
 ownership mapping, and private IFB transport remain unimplemented. The native
 conference engine must only be notified CONNECTED after the real media
 transport is established and identity validation is complete. The mobile app
@@ -67,3 +67,5 @@ project remains separate.
 - XEP-0045: https://xmpp.org/extensions/xep-0045.html
 - XEP-0166: https://xmpp.org/extensions/xep-0166.html
 - Jicofo: https://github.com/jitsi/jicofo
+
+Restricted outgoing session-accept signaling is now available; see [jingle-answer.md](jingle-answer.md).
