@@ -35,6 +35,20 @@ class Production(C.Structure):
                 "program_has_frame": bool(self.program_has_frame),
                 "preview_has_frame": bool(self.preview_has_frame)}
 
+class AudioConfig(C.Structure):
+    _fields_ = [("program_enabled", C.c_uint32), ("muted", C.c_uint32), ("gain", C.c_float),
+                ("ifb_enabled", C.c_uint32), ("ifb_gain", C.c_float), ("duck_gain", C.c_float)]
+    def dto(self):
+        return {"program_enabled":bool(self.program_enabled),"muted":bool(self.muted),
+                "gain":self.gain,"ifb_enabled":bool(self.ifb_enabled),
+                "ifb_gain":self.ifb_gain,"duck_gain":self.duck_gain}
+
+class AudioMeter(C.Structure):
+    _fields_ = [("peak", C.c_float), ("rms", C.c_float), ("clipped_samples", C.c_uint32), ("fresh", C.c_uint32)]
+    def dto(self):
+        return {"peak":self.peak if self.fresh else None,"rms":self.rms if self.fresh else None,
+                "clipped_samples":self.clipped_samples if self.fresh else None,"fresh":bool(self.fresh)}
+
 class NativeError(Exception):
     def __init__(self, code):
         self.code = code
@@ -54,6 +68,9 @@ class Engine:
             "invitation_redeem": [P, S, C.POINTER(I)],
             "production_get": [P, C.POINTER(Production)], "production_select_preview": [P, I],
             "production_cut": [P], "production_clear_program": [P],
+            "audio_configure": [P, I, C.POINTER(AudioConfig)],
+            "audio_get": [P, I, C.POINTER(AudioConfig), C.POINTER(AudioMeter)],
+            "audio_program_meter": [P, C.POINTER(AudioMeter)],
         }
         for name, args in signatures.items():
             f = getattr(self.lib, "jbs_" + name)
@@ -84,6 +101,22 @@ class Engine:
         n = C.c_uint32()
         self.call("guest_list", rows, 512, C.byref(n))
         return [rows[i].dto() for i in range(n.value)]
+
+    def audio_guest(self, guest_id):
+        config, meter = AudioConfig(), AudioMeter()
+        self.call("audio_get", guest_id, C.byref(config), C.byref(meter))
+        return {"id":str(guest_id),"config":config.dto(),"meter":meter.dto()}
+
+    def audio_configure(self, guest_id, config):
+        self.call("audio_configure",guest_id,C.byref(AudioConfig(**config)))
+        return self.audio_guest(guest_id)
+
+    def audio(self, rows=None):
+        rows=self.list() if rows is None else rows
+        meter=AudioMeter()
+        self.call("audio_program_meter",C.byref(meter))
+        return {"sample_rate":48000,"block_samples":480,"program_meter":meter.dto(),
+                "channels":[self.audio_guest(int(g["id"])) for g in rows if g["state"]=="admitted" and g["channel"]]}
 
     def production(self):
         out = Production()
