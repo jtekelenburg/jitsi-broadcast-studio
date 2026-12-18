@@ -64,9 +64,14 @@ jbs_result jbs_audio_program_meter(jbs_engine* e,jbs_audio_meter* m) {
 }
 jbs_result jbs_audio_process(jbs_engine* e,const jbs_audio_input* inputs,uint32_t ni,
                              const float* talkback,float* program,const jbs_audio_return* returns,uint32_t nr) {
+    if (!e) return JBS_INVALID;
+    std::lock_guard lock(e->mutex);
+    return jbs_audio_process_locked(e,inputs,ni,talkback,program,returns,nr);
+}
+jbs_result jbs_audio_process_locked(jbs_engine* e,const jbs_audio_input* inputs,uint32_t ni,
+                             const float* talkback,float* program,const jbs_audio_return* returns,uint32_t nr) {
     if(!e || !program || ni>slots || nr>slots || (!inputs && ni) || (!returns && nr) ||
        (talkback && !valid_samples(talkback))) return JBS_INVALID;
-    std::lock_guard lock(e->mutex);
     if(!running(e)) return JBS_STATE;
     std::array<const float*,slots> src{};
     std::array<float*,slots> dst{};
