@@ -29,6 +29,24 @@ int main(){
  CHECK(convert(replace(offer,"id='99'","id='98'"))==JBS_INVALID);
  CHECK(convert(prefix+"<content creator='initiator' name='data'><description xmlns='urn:xmpp:jingle:apps:dtls:0'/></content>"+end)==JBS_INVALID);
  CHECK(convert("<!DOCTYPE iq [<!ENTITY a 'oops'>]>"+offer)==JBS_INVALID);
+ S verified=replace(offer,"id='offer'","id='offer' from='show@conference.test/focus'");
+ auto replace_all=[](S in,const S& from,const S& to){size_t pos=0;while((pos=in.find(from,pos))!=S::npos){in.replace(pos,from.size(),to);pos+=to.size();}return in;};
+ S answer=replace_all(s,"a=setup:actpass","a=setup:active");
+ answer=replace_all(answer,"a=ice-ufrag:abcd","a=ice-ufrag:wxyz");
+ answer=replace_all(answer,"a=ice-pwd:abcdefghijklmnopqrstuv","a=ice-pwd:zyxwvutsrqponmlkjihgfe");
+ answer=replace_all(answer,"a=sendonly","a=recvonly");
+ for(size_t i=0;(i=answer.find("a=ssrc",i))!=S::npos;){auto endline=answer.find("\r\n",i);answer.erase(i,endline-i+2);}
+ auto answer_xml=[&](const S& a,char* out,uint32_t cap){return jbs_jingle_answer_xml(verified.data(),verified.size(),a.data(),a.size(),"answer-1","local@test/res",out,cap,&need);};
+ CHECK(answer_xml(answer,nullptr,0)==JBS_OK&&need>0);
+ std::vector<char> xml(need);CHECK(answer_xml(answer,xml.data(),xml.size())==JBS_OK);
+ S ax(xml.data());for(auto v:{"action='session-accept'","sid='abc'","to='show@conference.test/focus'","responder='local@test/res'","name='video' senders='initiator'","setup='active'","ufrag='wxyz'","name='opus'","name='H264'","protocol='udp'","id='jbs-0-0'"})CHECK(ax.find(v)!=S::npos);
+ CHECK(answer_xml(answer,small,sizeof(small))==JBS_CAPACITY&&small[0]==0);
+ CHECK(answer_xml(replace(answer,"a=recvonly","a=sendonly"),nullptr,0)==JBS_INVALID);
+ CHECK(answer_xml(replace(answer,"a=mid:video","a=mid:other"),nullptr,0)==JBS_INVALID);
+ CHECK(answer_xml(replace(answer,"a=rtpmap:111 opus","a=rtpmap:111 PCMU"),nullptr,0)==JBS_INVALID);
+ CHECK(answer_xml(replace(answer,"a=setup:active","a=setup:actpass"),nullptr,0)==JBS_INVALID);
+ CHECK(answer_xml(replace(answer,"m=video 9","m=video 0"),nullptr,0)==JBS_INVALID);
+ CHECK(answer_xml(replace(answer,"a=mid:audio","a=mid:audio\r\na=rid:bad"),nullptr,0)==JBS_INVALID);
  S trickle="<iq xmlns='jabber:client' type='set' id='ice'><jingle xmlns='urn:xmpp:jingle:1' action='transport-info' sid='abc'><content creator='initiator' name='video'><transport xmlns='urn:xmpp:jingle:transports:ice-udp:1' ufrag='abcd' pwd='abcdefghijklmnopqrstuv'><candidate foundation='2' component='1' priority='1234' protocol='tcp' ip='2001:db8::1' port='9' type='host' tcptype='active'/><candidate foundation='3' component='1' priority='123' protocol='udp' ip='198.51.100.2' port='6000' type='srflx' rel-addr='192.0.2.4' rel-port='5000'/></transport></content></jingle></iq>";
  uint32_t count=0;
  auto candidates=[&](const S& in,const char* sid,jbs_jingle_candidate* out,uint32_t cap){return jbs_jingle_transport_info(in.data(),in.size(),sid,out,cap,&count);};
