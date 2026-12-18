@@ -39,6 +39,8 @@ jbs_result jbs_guest_transition(jbs_engine* e, jbs_guest_id id, jbs_guest_event 
     if (!running(e)) return JBS_STATE;
     auto* g = find(e,id);
     if (!g) return JBS_NOT_FOUND;
+    // Deliberate on-program changes require an explicit cut or clear first.
+    if (e->program.id==id && (event==JBS_GUEST_RETURN_TO_GREEN_ROOM || event==JBS_GUEST_REJECT)) return JBS_CONFLICT;
     switch (event) {
         case JBS_GUEST_ARRIVE:
             if (g->state != JBS_GUEST_INVITED && g->state != JBS_GUEST_DISCONNECTED) return JBS_STATE;
@@ -57,7 +59,11 @@ jbs_result jbs_guest_transition(jbs_engine* e, jbs_guest_id id, jbs_guest_event 
             g->state = JBS_GUEST_REJECTED; break;
         default: return JBS_INVALID;
     }
-    if (g->state != JBS_GUEST_ADMITTED) g->channel=0;
+    if (g->state != JBS_GUEST_ADMITTED) {
+        g->channel=0;
+        if (e->program.id==id) e->program={};
+        if (e->preview.id==id) e->preview={};
+    }
     e->invitations[static_cast<size_t>(g - e->guests.data())] = {};
     return JBS_OK;
 }
@@ -72,6 +78,10 @@ jbs_result jbs_guest_assign_channel(jbs_engine* e, jbs_guest_id id, uint32_t cha
     if (channel && std::any_of(e->guests.begin(), e->guests.end(), [=](auto& other){
         return other.id && other.id != id && other.channel == channel;
     })) return JBS_CONFLICT;
+    if (g->channel!=channel) {
+        if (e->program.id==id) return JBS_CONFLICT;
+        if (e->preview.id==id) e->preview={};
+    }
     g->channel = channel;
     return JBS_OK;
 }
@@ -112,7 +122,9 @@ jbs_result jbs_guest_remove(jbs_engine* e, jbs_guest_id id) {
     if (!running(e)) return JBS_STATE;
     auto* g = find(e,id);
     if (!g) return JBS_NOT_FOUND;
+    if (e->program.id==id) return JBS_CONFLICT;
     e->invitations[static_cast<size_t>(g - e->guests.data())] = {};
+    if (e->preview.id==id) e->preview={};
     *g = {};
     return JBS_OK;
 }
