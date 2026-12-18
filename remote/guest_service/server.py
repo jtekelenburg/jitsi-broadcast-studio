@@ -26,6 +26,15 @@ class Guest(C.Structure):
         return {"id": str(self.id), "state": STATES[self.state], "channel": self.channel,
                 "permissions": self.permissions, "name": self.display_name.decode("utf-8", "replace")}
 
+class Production(C.Structure):
+    _fields_ = [("program_id", C.c_uint64), ("preview_id", C.c_uint64),
+                ("program_has_frame", C.c_uint32), ("preview_has_frame", C.c_uint32)]
+    def dto(self):
+        return {"program_id": str(self.program_id) if self.program_id else None,
+                "preview_id": str(self.preview_id) if self.preview_id else None,
+                "program_has_frame": bool(self.program_has_frame),
+                "preview_has_frame": bool(self.preview_has_frame)}
+
 class NativeError(Exception):
     def __init__(self, code):
         self.code = code
@@ -43,6 +52,8 @@ class Engine:
             "guest_set_permissions": [P, I, U], "guest_remove": [P, I],
             "invitation_issue": [P, I, U, C.POINTER(C.c_char)], "invitation_revoke": [P, I],
             "invitation_redeem": [P, S, C.POINTER(I)],
+            "production_get": [P, C.POINTER(Production)], "production_select_preview": [P, I],
+            "production_cut": [P], "production_clear_program": [P],
         }
         for name, args in signatures.items():
             f = getattr(self.lib, "jbs_" + name)
@@ -73,6 +84,11 @@ class Engine:
         n = C.c_uint32()
         self.call("guest_list", rows, 512, C.byref(n))
         return [rows[i].dto() for i in range(n.value)]
+
+    def production(self):
+        out = Production()
+        self.call("production_get", C.byref(out))
+        return out.dto()
 
     def create(self, name):
         out = C.c_uint64()
