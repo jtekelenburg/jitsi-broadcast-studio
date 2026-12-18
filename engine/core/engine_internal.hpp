@@ -1,9 +1,18 @@
 #pragma once
 #include <jbs/guest.h>
+#include <jbs/production.h>
 #include <array>
 #include <atomic>
 #include <mutex>
 #include <chrono>
+#include <vector>
+
+struct jbs_video_slot {
+    jbs_guest_id id{};
+    jbs_rgba_frame format{};
+    std::vector<uint8_t> frame;
+    std::chrono::steady_clock::time_point received{};
+};
 
 struct jbs_invitation_record {
     std::array<unsigned char,32> digest{};
@@ -18,5 +27,7 @@ struct jbs_engine {
     std::mutex mutex;
     std::array<jbs_guest_info, JBS_GUEST_MAX_RECORDS> guests{};
     std::array<jbs_invitation_record, JBS_GUEST_MAX_RECORDS> invitations{};
+    jbs_video_slot program;
+    jbs_video_slot preview;
     jbs_guest_id next_guest_id{1};
 };
