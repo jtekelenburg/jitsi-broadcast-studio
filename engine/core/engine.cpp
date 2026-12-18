@@ -22,6 +22,7 @@ jbs_result jbs_engine_stop(jbs_engine* e) {
     std::lock_guard lock(e->mutex);
     if (e->state.load() != JBS_RUNNING) return JBS_STATE;
     e->guests.fill({});
+    e->invitations.fill({});
     e->state.store(JBS_STOPPED);
     return JBS_OK;
 }
