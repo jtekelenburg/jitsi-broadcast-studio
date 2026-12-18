@@ -37,20 +37,20 @@ mobile sessions. The existing browser controller can refresh to observe mobile c
 | guest.disconnect, guest.reject, guest.permissions, guest.revoke | Supported extensions for future app UI |
 | guest.invite.reissue | Issues new one-use link for invited/disconnected guest |
 | guest.mute, guest.gain, guest.ifb | Explicit negative acknowledgment; no connected media engine |
-| preview.select, production.cut, streaming.set, recording.set | Explicit negative acknowledgment; no connected media engine |
+| preview.select, preview.clear, production.cut, production.clear | Native CPU routing; cut requires actual fresh frame. See [production-routing.md](production-routing.md). |
+| streaming.set, recording.set | Explicit negative acknowledgment; no connected media engine |
 
 The v0.1 state schema only recognizes waiting/ready. Active green-room/admitted
 guests map to those values; invited/disconnected/rejected entries appear in the
 invitations list with native lifecycle status. Unassigned TX is represented by
 source string "0". Program/preview are null; mute/gain/IFB fields are conservative
 unavailable placeholders (true/0/false), not actual measured or configured media.
-The capabilities object and media_status are additive; old client ignores them.
+The capabilities object and media_status are additive; old client ignores them. The new productionRouting capability and production_routing object expose native bus state separately; programPreview remains false until live monitoring/output is available.
 A future app update should disable unsupported controls using these flags.
 
 Invitation creation/reissue returns a relative join_path in ack.result only to the
 requesting operator, not other connected controllers. v0.1 does not expose this
-ack result in the UI. Until the independent app is updated, access the browser
-controller, refresh and reissue the invitation there, then copy its link.
+ack result in the UI. The independent Jitsi Remote App Project v0.2 introduces link copying; older clients can access the browser controller, refresh and reissue the invitation there.
 Reissuing invalidates the previous token. No credential is included in snapshots.
 The guest page provides local device preflight and check-in, not a media session.
     
