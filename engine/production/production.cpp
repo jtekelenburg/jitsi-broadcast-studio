@@ -50,10 +50,15 @@ jbs_result jbs_production_clear_program(jbs_engine* e) {
 }
 jbs_result jbs_production_submit_rgba(jbs_engine* e,jbs_guest_id id,
                                     const jbs_rgba_frame* fmt,const uint8_t* data,uint32_t bytes) {
+    if (!e) return JBS_INVALID;
+    std::lock_guard lock(e->mutex);
+    return jbs_production_submit_rgba_locked(e,id,fmt,data,bytes);
+}
+jbs_result jbs_production_submit_rgba_locked(jbs_engine* e,jbs_guest_id id,
+                                    const jbs_rgba_frame* fmt,const uint8_t* data,uint32_t bytes) {
     if (!e || !id || !fmt || !data || !fmt->width || !fmt->height ||
         fmt->width>JBS_VIDEO_MAX_WIDTH || fmt->height>JBS_VIDEO_MAX_HEIGHT ||
         fmt->stride!=fmt->width*4u || bytes!=fmt->stride*fmt->height) return JBS_INVALID;
-    std::lock_guard lock(e->mutex);
     if (!running(e) || !selectable(e,id)) return JBS_STATE;
     auto* slot=e->program.id==id? &e->program:e->preview.id==id? &e->preview:nullptr;
     if (!slot) return JBS_STATE;
