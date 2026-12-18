@@ -23,7 +23,7 @@ HEADERS = {
 }
 CAPABILITIES = {"guestManagement":True, "invitations":True, "txAssignment":True,
                 "permissions":True, "mediaControl":False, "ifbRouting":False,
-                "programPreview":False, "productionRouting":True}
+                "programPreview":False, "productionRouting":True, "audioRouting":True}
 STATIC = {"/":("controller.html","text/html"), "/guest":("guest.html","text/html"),
           "/controller.js":("controller.js","text/javascript"),
           "/guest.js":("guest.js","text/javascript"), "/style.css":("style.css","text/css")}
@@ -66,7 +66,7 @@ def create_app(engine, operator_token):
                  for g in rows if g["state"] in ("invited","disconnected","rejected")]
         return {"type":"state","state":dict(revision=revision,program=None,preview=None,
             recording=False,streaming=False,guests=guests,invites=invites,
-            capabilities=CAPABILITIES,media_status="unavailable",production_routing=engine.production())}
+            capabilities=CAPABILITIES,media_status="unavailable",production_routing=engine.production(),audio_routing=engine.audio(rows))}
 
     async def send(ws,msg):
         await asyncio.wait_for(ws.send_json(msg),3)
@@ -123,9 +123,26 @@ def create_app(engine, operator_token):
             return result
         if command in ("preview.select","preview.clear","production.cut","production.clear"):
             return production_command(command,args)
+        if command=="audio.configure":
+            return audio_command(args)
         if command in ("guest.mute","guest.gain","guest.ifb","streaming.set","recording.set"):
             raise ValueError("Media engine not connected; command unavailable")
         raise ValueError("Unsupported command")
+
+    def audio_command(args):
+        gid=identifier(args.get("id"))
+        config=args.get("config")
+        if not isinstance(config,dict): raise ValueError("Audio configuration required")
+        values={}
+        for key in ("program_enabled","muted","ifb_enabled"):
+            value=config.get(key)
+            if type(value) is not bool: raise ValueError("Boolean required")
+            values[key]=int(value)
+        for key in ("gain","ifb_gain","duck_gain"):
+            value=config.get(key)
+            if type(value) not in (int,float) or not 0<=value<=1: raise ValueError("Linear gain out of range")
+            values[key]=float(value)
+        return engine.audio_configure(gid,values)
 
     def production_command(command,args):
         if command=="preview.select": engine.call("production_select_preview",identifier(args.get("id")))
@@ -236,6 +253,24 @@ def create_app(engine, operator_token):
         except NativeError as exc:
             return reply(NATIVE_ERRORS.get(exc.code,500),{"error":"operation rejected","code":exc.code})
 
+    async def audio_rest(request):
+        if not authorized(request): return reply(401,{"error":"unauthorized"})
+        try:
+            if request.method=="GET":
+                async with lock: return reply(200,{"revision":revision,"audio_routing":engine.audio()})
+            args=await json_body(request)
+            async with lock:
+                if type(args.get("revision")) is not int or args["revision"]!=revision:
+                    return reply(409,{"error":"state changed","revision":revision,"audio_routing":engine.audio()})
+                args["id"]=request.match_info["id"]
+                result=audio_command(args)
+                await broadcast()
+                return reply(200,{"revision":revision,"audio_channel":result})
+        except (ValueError,TypeError,UnicodeError,OverflowError):
+            return reply(400,{"error":"invalid request"})
+        except NativeError as exc:
+            return reply(NATIVE_ERRORS.get(exc.code,500),{"error":"operation rejected","code":exc.code})
+
     async def static(request):
         filename,mime=STATIC[request.path]
         return web.Response(body=(WEB/filename).read_bytes(),content_type=mime,headers=HEADERS)
@@ -247,6 +282,8 @@ def create_app(engine, operator_token):
     app.on_shutdown.append(shutdown)
     app.router.add_get("/remote",remote)
     app.router.add_get("/api/guests",roster)
+    app.router.add_get("/api/audio",audio_rest)
+    app.router.add_post("/api/audio/{id}",audio_rest)
     app.router.add_get("/api/production",production_rest)
     app.router.add_post("/api/production/{action}",production_rest)
     app.router.add_post("/api/guests",rest)
