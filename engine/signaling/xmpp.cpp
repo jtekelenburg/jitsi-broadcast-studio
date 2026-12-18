@@ -1,4 +1,5 @@
 #include <jbs/xmpp.h>
+#include <jbs/jingle.h>
 #include "xml.hpp"
 #include <algorithm>
 #include <cstring>
@@ -21,11 +22,11 @@ void emit(jbs_xmpp_output* o,const S& s) { std::memcpy(o->frame,s.data(),s.size(
 }
 struct jbs_xmpp {
  S domain,room,nick,focus_component,focus_nick,focus_jid,occupant,focus_occupant,bound;
- S pending_id,pending_from,sid,pending_sid,focus_id; jbs_xmpp_event pending=JBS_XMPP_NONE;
- jbs_xmpp_state state=JBS_XMPP_NEW; bool focus_verified=false; unsigned attempts=0;
+ S pending_id,pending_from,sid,pending_sid,focus_id,offer,accept_id; jbs_xmpp_event pending=JBS_XMPP_NONE;
+ jbs_xmpp_state state=JBS_XMPP_NEW; bool focus_verified=false; unsigned attempts=0; uint64_t accept_sequence=0; bool accept_ack=false;
 };
 namespace {
-jbs_result fail(jbs_xmpp* s) { s->state=JBS_XMPP_FAILED; s->sid.clear(); s->pending=JBS_XMPP_NONE; return JBS_STATE; }
+jbs_result fail(jbs_xmpp* s) { s->state=JBS_XMPP_FAILED; s->sid.clear(); s->offer.clear(); s->accept_id.clear(); s->accept_ack=false; s->pending=JBS_XMPP_NONE; return JBS_STATE; }
 void opening(jbs_xmpp* s,jbs_xmpp_output* o) { emit(o,"<open xmlns='urn:ietf:params:xml:ns:xmpp-framing' to='"+esc(s->domain)+"' version='1.0'/>"); }
 void focus_request(jbs_xmpp* s,jbs_xmpp_output* o) { s->focus_id="jbs-focus-"+std::to_string(++s->attempts); s->state=JBS_XMPP_FOCUS; emit(o,"<iq xmlns='jabber:client' type='set' id='"+s->focus_id+"' to='"+esc(s->focus_component)+"'><conference xmlns='http://jitsi.org/protocol/focus' room='"+esc(s->room)+"'/></iq>"); }
 void iq_reply(jbs_xmpp_output* o,V id,V from,bool accepted) { emit(o,"<iq xmlns='jabber:client' type='"+S(accepted?"result":"error")+"' id='"+esc(id)+"' to='"+esc(from)+"'>"+(accepted?"":"<error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>")+"</iq>"); }
@@ -86,6 +87,13 @@ jbs_result jbs_xmpp_receive(jbs_xmpp* s,const char* data,uint32_t size,jbs_xmpp_
    auto* m=child(x,0,muc,"x");if(m&&s->state==JBS_XMPP_JOINING)for(auto& n:x.nodes)if(n.parent==pos(x,m)&&is(n,muc,"status")&&attr(n,"code")=="110"){s->state=JBS_XMPP_JOINED;o->event=JBS_XMPP_ROOM_JOINED;break;}}
   return JBS_OK;
  }
+ if(is(root,client,"iq")&&!s->accept_id.empty()&&attr(root,"id")==s->accept_id&&attr(root,"from")==s->focus_occupant&&s->focus_verified) {
+  auto to=attr(root,"to"); if(!to.empty()&&to!=s->bound&&to!=s->occupant)return JBS_OK;
+  auto type=attr(root,"type");if(type=="result"||type=="error"){
+   s->accept_id.clear();s->accept_ack=type=="result";o->event=s->accept_ack?JBS_XMPP_ACCEPT_ACK:JBS_XMPP_ACCEPT_ERROR;
+   if(!s->accept_ack){s->sid.clear();s->offer.clear();}return JBS_OK;
+  }
+ }
  if(!is(root,client,"iq")||attr(root,"type")!="set")return JBS_OK;
  auto* j=child(x,0,jingle,"jingle");if(!j)return JBS_OK;
  auto from=attr(root,"from"),id=attr(root,"id"),sid=attr(*j,"sid"),action=attr(*j,"action"),to=attr(root,"to");
@@ -95,12 +103,25 @@ jbs_result jbs_xmpp_receive(jbs_xmpp* s,const char* data,uint32_t size,jbs_xmpp_
  if(action=="session-initiate"&&s->sid.empty()&&child(x,pos(x,j),jingle,"content"))event=JBS_XMPP_OFFER;
  else if(sid==s->sid&&!s->sid.empty()) {if(action=="transport-info")event=JBS_XMPP_ICE;else if(action=="source-add")event=JBS_XMPP_SOURCE_ADD;else if(action=="source-remove")event=JBS_XMPP_SOURCE_REMOVE;else if(action=="session-terminate")event=JBS_XMPP_TERMINATE;}
  if(event==JBS_XMPP_NONE){iq_reply(o,id,from,false);return JBS_OK;}
+ if(event==JBS_XMPP_OFFER)s->offer.assign(data,size);
  s->pending=event;s->pending_id=id;s->pending_from=from;s->pending_sid=sid;o->event=event;return JBS_OK;
  } catch(...) {return fail(s);}
 }
 jbs_result jbs_xmpp_reply(jbs_xmpp* s,uint32_t accepted,jbs_xmpp_output* o) {
  if(!s||!o||accepted>1)return JBS_INVALID;
  reset(o);if(s->pending==JBS_XMPP_NONE||s->state!=JBS_XMPP_JOINED)return JBS_STATE;
- try{iq_reply(o,s->pending_id,s->pending_from,accepted!=0);if(accepted&&s->pending==JBS_XMPP_OFFER)s->sid=s->pending_sid;if(s->pending==JBS_XMPP_TERMINATE)s->sid.clear();s->pending=JBS_XMPP_NONE;return JBS_OK;}catch(...){return fail(s);}
+ try{iq_reply(o,s->pending_id,s->pending_from,accepted!=0);if(s->pending==JBS_XMPP_OFFER){if(accepted)s->sid=s->pending_sid;else s->offer.clear();}if(s->pending==JBS_XMPP_TERMINATE){s->sid.clear();s->offer.clear();s->accept_id.clear();s->accept_ack=false;}s->pending=JBS_XMPP_NONE;return JBS_OK;}catch(...){return fail(s);}
 }
-jbs_result jbs_xmpp_close(jbs_xmpp* s,jbs_xmpp_output* o) {if(!s||!o)return JBS_INVALID;reset(o);if(s->state==JBS_XMPP_NEW||s->state==JBS_XMPP_CLOSED)return JBS_STATE;try{emit(o,"<close xmlns='urn:ietf:params:xml:ns:xmpp-framing'/>");s->state=JBS_XMPP_CLOSED;s->pending=JBS_XMPP_NONE;s->sid.clear();return JBS_OK;}catch(...){return fail(s);} }
+jbs_result jbs_xmpp_session_accept(jbs_xmpp* s,const char* sdp,uint32_t size,jbs_xmpp_output* o){
+ if(!s||!sdp||!size||!o)return JBS_INVALID;
+ reset(o);
+ if(s->state!=JBS_XMPP_JOINED||!s->focus_verified||s->pending!=JBS_XMPP_NONE||s->sid.empty()||s->offer.empty()||!s->accept_id.empty()||s->accept_ack)return JBS_STATE;
+ try{
+  if(s->accept_sequence==UINT64_MAX)return fail(s);
+  S id="jbs-accept-"+std::to_string(++s->accept_sequence);uint32_t required=0;
+  auto r=jbs_jingle_answer_xml(s->offer.data(),static_cast<uint32_t>(s->offer.size()),sdp,size,id.c_str(),s->bound.c_str(),o->frame,JBS_XMPP_MAX_FRAME,&required);
+  if(r!=JBS_OK){reset(o);return r;}
+  s->accept_id=std::move(id);o->size=required-1;return JBS_OK;
+ }catch(...){reset(o);return fail(s);}
+}
+jbs_result jbs_xmpp_close(jbs_xmpp* s,jbs_xmpp_output* o) {if(!s||!o)return JBS_INVALID;reset(o);if(s->state==JBS_XMPP_NEW||s->state==JBS_XMPP_CLOSED)return JBS_STATE;try{emit(o,"<close xmlns='urn:ietf:params:xml:ns:xmpp-framing'/>");s->state=JBS_XMPP_CLOSED;s->pending=JBS_XMPP_NONE;s->sid.clear();s->offer.clear();s->accept_id.clear();s->accept_ack=false;return JBS_OK;}catch(...){return fail(s);} }
