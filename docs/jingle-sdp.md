@@ -19,7 +19,7 @@ For a future peer-connection adapter, feed SDP to SetRemoteDescription and
 only apply candidate records after verifying SID, MID and negotiated ICE
 generation credentials. The caller must enforce network policy on candidates.
 
-Limitations: no complete SDP parser, SDP answer-to-Jingle conversion, ICE
+Limitations: no complete SDP parser, ICE
 restart handling, data-channel/SCTP offer conversion, non-RTP content,
 separate RTCP components, SHA-1 fingerprints, WebRTC SDK integration, actual
 codec decoding or source ownership binding. BUNDLE requires all bundled
@@ -30,3 +30,5 @@ no live Jitsi deployment or real libwebrtc parser was available.
 
 References: XEP-0167, XEP-0176, XEP-0293, XEP-0294, XEP-0320, XEP-0338,
 XEP-0339 and RFC 8866.
+
+For restricted initial SDP answer serialization, see [jingle-answer.md](jingle-answer.md).
