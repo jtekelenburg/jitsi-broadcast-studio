@@ -61,6 +61,7 @@ jbs_result jbs_guest_transition(jbs_engine* e, jbs_guest_id id, jbs_guest_event 
         default: return JBS_INVALID;
     }
     if (g->state != JBS_GUEST_ADMITTED) {
+        jbs_conference_clear_guest_locked(e,static_cast<size_t>(g-e->guests.data()),JBS_GUEST_MIC|JBS_GUEST_CAMERA|JBS_GUEST_SCREEN_SHARE);
         g->channel=0;
         e->audio[static_cast<size_t>(g-e->guests.data())]={};
         if (e->program.id==id) e->program={};
@@ -82,6 +83,7 @@ jbs_result jbs_guest_assign_channel(jbs_engine* e, jbs_guest_id id, uint32_t cha
     })) return JBS_CONFLICT;
     if (g->channel!=channel) {
         if (e->program.id==id) return JBS_CONFLICT;
+        jbs_conference_clear_guest_locked(e,static_cast<size_t>(g-e->guests.data()),JBS_GUEST_MIC|JBS_GUEST_CAMERA|JBS_GUEST_SCREEN_SHARE);
         if (e->preview.id==id) e->preview={};
         e->audio[static_cast<size_t>(g-e->guests.data())]={};
     }
@@ -101,6 +103,7 @@ jbs_result jbs_guest_set_permissions(jbs_engine* e, jbs_guest_id id, uint32_t pe
         if (!(permissions & JBS_GUEST_MIC)) { a.config.program_enabled=0; a.meter={}; a.metered={}; }
         if (!(permissions & JBS_GUEST_IFB)) { a.config.ifb_enabled=0; a.envelope=1.0f; }
     }
+    jbs_conference_clear_guest_locked(e,static_cast<size_t>(g-e->guests.data()),g->permissions & ~permissions);
     g->permissions = permissions;
     return JBS_OK;
 }
@@ -134,6 +137,7 @@ jbs_result jbs_guest_remove(jbs_engine* e, jbs_guest_id id) {
     e->invitations[static_cast<size_t>(g - e->guests.data())] = {};
     if (e->preview.id==id) e->preview={};
     e->audio[static_cast<size_t>(g-e->guests.data())]={};
+    jbs_conference_clear_guest_locked(e,static_cast<size_t>(g-e->guests.data()),JBS_GUEST_MIC|JBS_GUEST_CAMERA|JBS_GUEST_SCREEN_SHARE);
     *g = {};
     return JBS_OK;
 }
