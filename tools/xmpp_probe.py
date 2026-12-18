@@ -30,6 +30,8 @@ class Native:
         for name, args in signatures.items():
             f = getattr(self.lib, "jbs_xmpp_" + name)
             f.argtypes, f.restype = args, None if name == "destroy" else C.c_int
+        self.lib.jbs_jingle_offer_sdp.argtypes = [C.c_char_p, U, C.c_void_p, U, C.POINTER(U)]
+        self.lib.jbs_jingle_offer_sdp.restype = C.c_int
         self.handle = P()
         if self.lib.jbs_xmpp_create(C.byref(config), C.byref(self.handle)):
             raise ValueError("Invalid XMPP configuration")
@@ -40,6 +42,14 @@ class Native:
         if result:
             raise RuntimeError(f"Native signaling operation {name} failed ({result})")
         return out.event, bytes(out.frame[:out.size]).decode("utf-8")
+
+    def valid_offer(self, data):
+        # Convert into a bounded, temporary SDP buffer; never print credentials.
+        required = C.c_uint32()
+        sdp = C.create_string_buffer(131072)
+        result = self.lib.jbs_jingle_offer_sdp(data, len(data), sdp, len(sdp), C.byref(required))
+        C.memset(sdp, 0, len(sdp))
+        return result == 0 and required.value > 1
 
     def destroy(self):
         self.lib.jbs_xmpp_destroy(self.handle)
@@ -58,6 +68,7 @@ async def probe(library, config, url, *, ca_file=None, timeout=30, offer_wait=0)
     native = Native(library, config)
     joined = False
     rejected = 0
+    valid_offers = 0
     try:
         async with ClientSession(timeout=ClientTimeout(total=timeout), trace_configs=[trace]) as client:
             async with asyncio.timeout(timeout):
@@ -96,17 +107,19 @@ async def probe(library, config, url, *, ca_file=None, timeout=30, offer_wait=0)
                                 break
                             deadline = asyncio.get_running_loop().time() + offer_wait
                         elif event in (OFFER, ICE, ADD, REMOVE, TERMINATE):
+                            if event == OFFER and native.valid_offer(data):
+                                valid_offers += 1
                             await send(native.call("reply", 0))
                             rejected += 1
                         elif event == LEFT:
                             if not joined:
                                 raise RuntimeError("XMPP stream closed before room join")
-                            return {"room_joined": joined, "jingle_rejected": rejected}
+                            return {"room_joined": joined, "jingle_rejected": rejected, "valid_offers": valid_offers}
                     if not joined:
                         raise RuntimeError("WebSocket closed before room join")
                     if not ws.closed:
                         await send(native.call("close"))
-                    return {"room_joined": joined, "jingle_rejected": rejected}
+                    return {"room_joined": joined, "jingle_rejected": rejected, "valid_offers": valid_offers}
     finally:
         native.destroy()
 
