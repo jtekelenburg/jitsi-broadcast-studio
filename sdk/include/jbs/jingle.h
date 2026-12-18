@@ -26,6 +26,14 @@ jbs_result jbs_jingle_transport_info(const char* xml, uint32_t size,
                                     const char* expected_sid,
                                     jbs_jingle_candidate* out, uint32_t capacity,
                                     uint32_t* count);
+/* Convert a locally generated SDP answer to a session-accept IQ. The verified
+   original offer binds the session, recipient, media order and capabilities.
+   The caller supplies an IQ ID and its local full JID. No network I/O.
+   Rejects partial/rejected m-lines or unsupported non-RTP media. */
+jbs_result jbs_jingle_answer_xml(const char* offer, uint32_t offer_size,
+                                const char* sdp, uint32_t sdp_size,
+                                const char* iq_id, const char* responder,
+                                char* xml, uint32_t capacity, uint32_t* required);
 #ifdef __cplusplus
 }
 #endif
