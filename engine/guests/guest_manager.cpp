@@ -58,6 +58,7 @@ jbs_result jbs_guest_transition(jbs_engine* e, jbs_guest_id id, jbs_guest_event 
         default: return JBS_INVALID;
     }
     if (g->state != JBS_GUEST_ADMITTED) g->channel=0;
+    e->invitations[static_cast<size_t>(g - e->guests.data())] = {};
     return JBS_OK;
 }
 
@@ -111,6 +112,7 @@ jbs_result jbs_guest_remove(jbs_engine* e, jbs_guest_id id) {
     if (!running(e)) return JBS_STATE;
     auto* g = find(e,id);
     if (!g) return JBS_NOT_FOUND;
+    e->invitations[static_cast<size_t>(g - e->guests.data())] = {};
     *g = {};
     return JBS_OK;
 }
