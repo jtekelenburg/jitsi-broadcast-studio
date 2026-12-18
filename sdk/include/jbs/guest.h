@@ -23,7 +23,7 @@ typedef struct {
     jbs_guest_id id;
     jbs_guest_state state;
     uint32_t channel; /* zero = unassigned; otherwise 1..max_channels */
-    uint32_t permissions; /* policy metadata, not enforced media access yet */
+    uint32_t permissions; /* media policy; enforced by conference adapter, not authentication */
     char display_name[JBS_GUEST_NAME_CAPACITY];
 } jbs_guest_info;
 
