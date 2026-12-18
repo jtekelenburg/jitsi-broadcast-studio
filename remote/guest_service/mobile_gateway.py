@@ -23,7 +23,7 @@ HEADERS = {
 }
 CAPABILITIES = {"guestManagement":True, "invitations":True, "txAssignment":True,
                 "permissions":True, "mediaControl":False, "ifbRouting":False,
-                "programPreview":False}
+                "programPreview":False, "productionRouting":True}
 STATIC = {"/":("controller.html","text/html"), "/guest":("guest.html","text/html"),
           "/controller.js":("controller.js","text/javascript"),
           "/guest.js":("guest.js","text/javascript"), "/style.css":("style.css","text/css")}
@@ -66,7 +66,7 @@ def create_app(engine, operator_token):
                  for g in rows if g["state"] in ("invited","disconnected","rejected")]
         return {"type":"state","state":dict(revision=revision,program=None,preview=None,
             recording=False,streaming=False,guests=guests,invites=invites,
-            capabilities=CAPABILITIES,media_status="unavailable")}
+            capabilities=CAPABILITIES,media_status="unavailable",production_routing=engine.production())}
 
     async def send(ws,msg):
         await asyncio.wait_for(ws.send_json(msg),3)
@@ -121,9 +121,19 @@ def create_app(engine, operator_token):
             if command=="guest.invite.reissue":
                 return {"join_path":"/guest#"+result["token"],"expires_in":result["expires_in"]}
             return result
-        if command in ("preview.select","production.cut","guest.mute","guest.gain","guest.ifb","streaming.set","recording.set"):
+        if command in ("preview.select","preview.clear","production.cut","production.clear"):
+            return production_command(command,args)
+        if command in ("guest.mute","guest.gain","guest.ifb","streaming.set","recording.set"):
             raise ValueError("Media engine not connected; command unavailable")
         raise ValueError("Unsupported command")
+
+    def production_command(command,args):
+        if command=="preview.select": engine.call("production_select_preview",identifier(args.get("id")))
+        elif command=="preview.clear": engine.call("production_select_preview",0)
+        elif command=="production.cut": engine.call("production_cut")
+        elif command=="production.clear": engine.call("production_clear_program")
+        else: raise ValueError("Unsupported production action")
+        return engine.production()
 
     async def remote(request):
         if not authorized(request): return reply(401,{"error":"unauthorized"})
@@ -208,6 +218,24 @@ def create_app(engine, operator_token):
         except NativeError as exc:
             return reply(NATIVE_ERRORS.get(exc.code,500),{"error":"invalid or expired invitation" if public else "operation rejected","code":exc.code})
 
+    async def production_rest(request):
+        if not authorized(request): return reply(401,{"error":"unauthorized"})
+        try:
+            if request.method=="GET":
+                async with lock: return reply(200,{"revision":revision,"production_routing":engine.production()})
+            args=await json_body(request)
+            async with lock:
+                if type(args.get("revision")) is not int or args["revision"]!=revision:
+                    return reply(409,{"error":"state changed","revision":revision,"production_routing":engine.production()})
+                command={"preview":"preview.select","preview-clear":"preview.clear","cut":"production.cut","clear":"production.clear"}.get(request.match_info["action"])
+                result=production_command(command,args)
+                await broadcast()
+                return reply(200,{"revision":revision,"production_routing":result})
+        except (ValueError,TypeError,UnicodeError,OverflowError):
+            return reply(400,{"error":"invalid request"})
+        except NativeError as exc:
+            return reply(NATIVE_ERRORS.get(exc.code,500),{"error":"operation rejected","code":exc.code})
+
     async def static(request):
         filename,mime=STATIC[request.path]
         return web.Response(body=(WEB/filename).read_bytes(),content_type=mime,headers=HEADERS)
@@ -219,6 +247,8 @@ def create_app(engine, operator_token):
     app.on_shutdown.append(shutdown)
     app.router.add_get("/remote",remote)
     app.router.add_get("/api/guests",roster)
+    app.router.add_get("/api/production",production_rest)
+    app.router.add_post("/api/production/{action}",production_rest)
     app.router.add_post("/api/guests",rest)
     app.router.add_post("/api/guests/{id}/{action}",rest)
     app.router.add_post("/api/invitations/redeem",rest)
