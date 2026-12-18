@@ -26,6 +26,7 @@ jbs_result jbs_guest_create(jbs_engine* e, const char* name, jbs_guest_id* out) 
     auto it = std::find_if(e->guests.begin(), e->guests.end(), [](auto& g){ return !g.id; });
     if (it == e->guests.end() || e->next_guest_id == std::numeric_limits<jbs_guest_id>::max()) return JBS_CAPACITY;
     *it = {};
+    e->audio[static_cast<size_t>(it-e->guests.begin())]={};
     it->id = e->next_guest_id++;
     it->state = JBS_GUEST_INVITED;
     std::memcpy(it->display_name, name, len);
@@ -61,6 +62,7 @@ jbs_result jbs_guest_transition(jbs_engine* e, jbs_guest_id id, jbs_guest_event 
     }
     if (g->state != JBS_GUEST_ADMITTED) {
         g->channel=0;
+        e->audio[static_cast<size_t>(g-e->guests.data())]={};
         if (e->program.id==id) e->program={};
         if (e->preview.id==id) e->preview={};
     }
@@ -81,6 +83,7 @@ jbs_result jbs_guest_assign_channel(jbs_engine* e, jbs_guest_id id, uint32_t cha
     if (g->channel!=channel) {
         if (e->program.id==id) return JBS_CONFLICT;
         if (e->preview.id==id) e->preview={};
+        e->audio[static_cast<size_t>(g-e->guests.data())]={};
     }
     g->channel = channel;
     return JBS_OK;
@@ -93,6 +96,11 @@ jbs_result jbs_guest_set_permissions(jbs_engine* e, jbs_guest_id id, uint32_t pe
     auto* g = find(e,id);
     if (!g) return JBS_NOT_FOUND;
     if (g->state == JBS_GUEST_REJECTED) return JBS_STATE;
+    if (g->permissions != permissions) {
+        auto& a=e->audio[static_cast<size_t>(g-e->guests.data())];
+        if (!(permissions & JBS_GUEST_MIC)) { a.config.program_enabled=0; a.meter={}; a.metered={}; }
+        if (!(permissions & JBS_GUEST_IFB)) { a.config.ifb_enabled=0; a.envelope=1.0f; }
+    }
     g->permissions = permissions;
     return JBS_OK;
 }
@@ -125,6 +133,7 @@ jbs_result jbs_guest_remove(jbs_engine* e, jbs_guest_id id) {
     if (e->program.id==id) return JBS_CONFLICT;
     e->invitations[static_cast<size_t>(g - e->guests.data())] = {};
     if (e->preview.id==id) e->preview={};
+    e->audio[static_cast<size_t>(g-e->guests.data())]={};
     *g = {};
     return JBS_OK;
 }
