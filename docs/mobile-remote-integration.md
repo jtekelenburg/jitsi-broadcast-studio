@@ -58,3 +58,6 @@ The server uses a shared bearer credential, TLS, bounded WS message size and
 controller/duplicate-ID limits. No individual operator identity/roles, persistence,
 multi-studio federation or actual live media are implemented. Rate-limit traffic
 at the network edge. Tests use loopback only, whereas the CLI requires TLS.
+
+## Native PCM audio routing
+The additive audioRouting flag and audio_routing snapshot expose native gain, mute, program route and IFB destination policy, plus sampled meters. Use audio.configure or the authenticated /api/audio routes; see [audio-routing.md](audio-routing.md). Live mediaControl and ifbRouting remain false until real media adapters exist. No mobile app source files are part of this change.
